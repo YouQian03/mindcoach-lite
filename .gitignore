@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.pyo
+.eggs/
+*.egg-info/
+mne_data/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/
