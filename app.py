@@ -23,7 +23,7 @@ from session_summary import (
 st.set_page_config(page_title="MindCoach-Lite", layout="wide")
 
 st.title("MindCoach-Lite")
-st.caption("EEG Motor Imagery classification with bandpower features")
+st.caption("A lab-oriented BCI training analysis tool — interpretable session-level feedback for researchers and trainees")
 
 # ── Sidebar ──────────────────────────────────────────────────────────────────
 
@@ -31,8 +31,8 @@ with st.sidebar:
     st.header("Configuration")
 
     # Subject mode
-    subject_mode = st.radio("Subject mode", ["Single", "Range"], horizontal=True)
-    if subject_mode == "Single":
+    subject_mode = st.radio("Subject mode", ["Single (User Feedback)", "Range (Experiment)"], horizontal=True)
+    if "Single" in subject_mode:
         subject_single = st.number_input(
             "Subject ID (1-109)", min_value=1, max_value=109, value=1, step=1
         )
@@ -87,8 +87,8 @@ with st.sidebar:
     # Models
     models = st.multiselect(
         "Models",
-        options=["LDA", "LogReg", "Majority"],
-        default=["LDA", "LogReg", "Majority"],
+        options=["LDA", "LogReg", "SVM", "CSP+LDA", "CSP+SVM", "Majority"],
+        default=["LDA", "LogReg", "SVM", "CSP+LDA", "CSP+SVM", "Majority"],
     )
 
     # CV repeats
@@ -250,6 +250,16 @@ with tab_details:
         f"(left={subj_data['n_left']}, right={subj_data['n_right']})"
     )
 
+    # Band importance chart
+    if "band_importance" in subj_data and subj_data["band_importance"]:
+        st.subheader("Frequency Band Discriminability")
+        bi = subj_data["band_importance"]
+        band_df = pd.DataFrame({
+            "Band": [b["band"] for b in bi],
+            "Importance": [b["importance"] for b in bi],
+        }).set_index("Band")
+        st.bar_chart(band_df)
+
     for m in model_names:
         if m not in subj_data["models"]:
             continue
@@ -303,9 +313,10 @@ with tab_report:
             cv_folds=config["cv_folds"],
             cv_repeats=config["cv_repeats"],
             per_seed_accuracies=rpt_mres.get("per_seed_accuracies"),
+            band_importance=rpt_subj_data.get("band_importance"),
         )
         report_text = generate_session_summary(res_obj)
-        st.text_area("Session Report", report_text, height=420)
+        st.text_area("Session Report", report_text, height=550)
 
         st.download_button(
             "Download session_report.txt",

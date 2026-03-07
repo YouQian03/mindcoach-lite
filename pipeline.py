@@ -14,8 +14,11 @@ import mne
 from mne.datasets import eegbci
 from mne.io import read_raw_edf
 
+from mne.decoding import CSP
+
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.linear_model import LogisticRegression
+from sklearn.svm import SVC
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import StratifiedKFold
@@ -25,6 +28,9 @@ from sklearn.metrics import (
     confusion_matrix,
     classification_report,
 )
+
+# Models that operate on raw 3D epoch data (via CSP) rather than bandpower features
+CSP_MODELS = {"CSP+LDA", "CSP+SVM"}
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
@@ -163,12 +169,56 @@ def extract_features(X, sfreq, bands, log_transform=True):
     )
 
 
+# ── Band importance (Fisher criterion) ──────────────────────────────────────
+
+def compute_band_importance(X_feat, y, n_channels, bands):
+    """Compute per-band discriminability using Fisher's criterion.
+
+    For each band, average Fisher score across its channels:
+        F = (mu_0 - mu_1)^2 / (var_0 + var_1)
+
+    Returns list of dicts with band range, fisher score, and rank.
+    """
+    n_bands = len(bands)
+    band_scores = []
+    for b_idx, (fmin, fmax) in enumerate(bands):
+        col_start = b_idx * n_channels
+        col_end = (b_idx + 1) * n_channels
+        feats_band = X_feat[:, col_start:col_end]
+
+        x0 = feats_band[y == 0]
+        x1 = feats_band[y == 1]
+        mu0, mu1 = x0.mean(axis=0), x1.mean(axis=0)
+        var0, var1 = x0.var(axis=0), x1.var(axis=0)
+        fisher = ((mu0 - mu1) ** 2) / (var0 + var1 + 1e-12)
+        score = float(fisher.mean())
+        band_scores.append({
+            "band": f"{fmin}-{fmax} Hz",
+            "fmin": fmin,
+            "fmax": fmax,
+            "fisher_score": score,
+        })
+
+    # Normalize to relative importance (sum = 1)
+    total = sum(b["fisher_score"] for b in band_scores)
+    for b in band_scores:
+        b["importance"] = b["fisher_score"] / total if total > 0 else 1.0 / n_bands
+
+    # Rank (1 = most discriminative)
+    ranked = sorted(band_scores, key=lambda x: x["fisher_score"], reverse=True)
+    for rank, b in enumerate(ranked, 1):
+        for bs in band_scores:
+            if bs["band"] == b["band"]:
+                bs["rank"] = rank
+    return band_scores
+
+
 # ── Classifier construction ──────────────────────────────────────────────────
 
 def build_classifier(model_name: str):
     """Return a sklearn Pipeline (or None for Majority baseline).
 
-    Supported: "LDA", "LogReg", "Majority".
+    Supported: "LDA", "LogReg", "SVM", "CSP+LDA", "CSP+SVM", "Majority".
     """
     if model_name == "LDA":
         return Pipeline([
@@ -179,6 +229,21 @@ def build_classifier(model_name: str):
         return Pipeline([
             ("scaler", StandardScaler()),
             ("logreg", LogisticRegression(max_iter=1000, solver="lbfgs")),
+        ])
+    elif model_name == "SVM":
+        return Pipeline([
+            ("scaler", StandardScaler()),
+            ("svm", SVC(kernel="rbf", C=1.0, gamma="scale")),
+        ])
+    elif model_name == "CSP+LDA":
+        return Pipeline([
+            ("csp", CSP(n_components=6, reg="ledoit_wolf", log=True)),
+            ("lda", LinearDiscriminantAnalysis(shrinkage="auto", solver="lsqr")),
+        ])
+    elif model_name == "CSP+SVM":
+        return Pipeline([
+            ("csp", CSP(n_components=6, reg="ledoit_wolf", log=True)),
+            ("svm", SVC(kernel="rbf", C=1.0, gamma="scale")),
         ])
     elif model_name == "Majority":
         return None  # handled separately
@@ -283,11 +348,17 @@ def run_single_subject(
     X, y, sfreq = preprocess_and_epoch(raw, tmin, tmax, train_window,
                                         channels=channels)
     X_feat = extract_features(X, sfreq, bands, log_transform)
+    n_channels = X.shape[1]
+    band_importance = compute_band_importance(X_feat, y, n_channels, bands)
 
     model_results = {}
     for m in models:
         if m == "Majority":
             model_results[m] = majority_baseline(y)
+        elif m in CSP_MODELS:
+            model_results[m] = evaluate_repeated_cv(
+                X, y, m, n_folds=n_folds, n_repeats=n_repeats
+            )
         else:
             model_results[m] = evaluate_repeated_cv(
                 X_feat, y, m, n_folds=n_folds, n_repeats=n_repeats
@@ -300,6 +371,7 @@ def run_single_subject(
         "n_left": int((y == 0).sum()),
         "n_right": int((y == 1).sum()),
         "models": model_results,
+        "band_importance": band_importance,
     }
 
 

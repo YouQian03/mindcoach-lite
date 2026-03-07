@@ -8,4 +8,6 @@ mne_data/
 .idea/
 .DS_Store
 Thumbs.db
+results.json
+*.png
 .claude/
