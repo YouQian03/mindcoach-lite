@@ -2,7 +2,7 @@
 
 A lab-oriented BCI training analysis tool — interpretable session-level feedback for researchers and trainees.
 
-Based on the [PhysioNet EEGBCI dataset](https://physionet.org/content/eegmmidb/1.0.0/) (109 subjects, 64-channel EEG). Decodes left- vs right-hand motor imagery using frequency-domain (bandpower) and spatial (CSP) features, then translates results into personalized training guidance.
+Evaluates EEG motor imagery (left vs right hand) using frequency-domain (bandpower) and spatial (CSP) features on the [PhysioNet EEGBCI dataset](https://physionet.org/content/eegmmidb/1.0.0/) (109 subjects, 64-channel EEG). Designed for lab settings where researchers need systematic model evaluation and subjects need interpretable post-session feedback to understand and improve their MI performance.
 
 ## Quick Start
 
@@ -45,8 +45,8 @@ streamlit run app.py
 ```
 
 Interactive UI with two modes:
-- **Single (User Feedback)**: Run one subject, get personalized session report with adaptive training suggestions
-- **Range (Experiment)**: Run multiple subjects, compare models, view cross-subject statistics
+- **Single (User Feedback)**: Analyze one subject's session — view frequency band discriminability, error patterns, and receive adaptive training suggestions to guide the next session
+- **Range (Experiment)**: Batch-evaluate multiple subjects — compare models (bandpower vs CSP), run ablation studies, and export cross-subject statistics for research reporting
 
 ## Project Structure
 
